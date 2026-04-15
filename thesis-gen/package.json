@@ -1,0 +1,13 @@
+{
+  "name": "tumugi-thesis-gen",
+  "private": true,
+  "version": "0.1.0",
+  "type": "commonjs",
+  "scripts": {
+    "gen": "node generate_thesis_docx.cjs",
+    "gen:school": "node main.cjs"
+  },
+  "dependencies": {
+    "docx": "^8.5.0"
+  }
+}

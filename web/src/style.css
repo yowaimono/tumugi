@@ -1,0 +1,111 @@
+:root {
+  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color: #303133;
+  background-color: #ffffff;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --el-color-primary: #95D5C8;
+  --el-color-primary-light-3: #b3e2d9;
+  --el-color-primary-light-5: #caeee4;
+  --el-color-primary-light-7: #ddf4ee;
+  --el-color-primary-light-8: #e9f8f4;
+  --el-color-primary-light-9: #f4fbf9;
+  --el-color-primary-dark-2: #6DC4B4;
+}
+
+a {
+  font-weight: 500;
+  color: #4BAFA0;
+  text-decoration: inherit;
+}
+
+a:hover {
+  color: #3D9A8C;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  display: block;
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+h1 {
+  font-size: 3.2em;
+  line-height: 1.1;
+}
+
+button:not(.el-button):not([class^='el-']):not([class*=' el-']) {
+  border-radius: 8px;
+  border: 1px solid transparent;
+  padding: 0.6em 1.2em;
+  font-size: 1em;
+  font-weight: 500;
+  font-family: inherit;
+  background-color: #1a1a1a;
+  cursor: pointer;
+  transition: border-color 0.25s;
+}
+
+button:not(.el-button):not([class^='el-']):not([class*=' el-']):hover {
+  border-color: #95D5C8;
+}
+
+button:not(.el-button):not([class^='el-']):not([class*=' el-']):focus,
+button:not(.el-button):not([class^='el-']):not([class*=' el-']):focus-visible {
+  outline: 4px auto -webkit-focus-ring-color;
+}
+
+.card {
+  padding: 2em;
+}
+
+#app {
+  width: 100%;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+input,
+select {
+  font: inherit;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color: #213547;
+    background-color: #ffffff;
+  }
+
+  a:hover {
+    color: #6DC4B4;
+  }
+
+  button:not(.el-button):not([class^='el-']):not([class*=' el-']) {
+    background-color: #f9f9f9;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: rgba(255, 255, 255, 0.87);
+    background-color: #242424;
+  }
+}

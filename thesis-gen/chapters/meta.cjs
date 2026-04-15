@@ -1,0 +1,15 @@
+module.exports = {
+  school: "南 昌 工 程 学 院",
+  college: "信息工程学院",
+  major: "数据科学与大数据技术",
+  titleZh: "基于遥感影像与 AI Agent 的智慧水利监管系统设计与实现",
+  titleEn: "Design and Implementation of Intelligent Water Conservancy Supervision System Based on Remote Sensing and AI Agent",
+  name: "（学生姓名）",
+  className: "21数据科学与大数据技术01班",
+  studentId: "（学 号）",
+  advisors: "（指导教师）",
+  finishDate: "2026 年 05 月 20 日",
+  totalPages: "45",
+  tableCount: "12",
+  figureCount: "25",
+}

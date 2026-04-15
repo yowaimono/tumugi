@@ -1,0 +1,65 @@
+# Logs and local tooling
+.runlogs/
+*.log
+*.tmp
+*.temp
+nul
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Build and package outputs
+build/
+out/
+release/
+debug/
+*.apk
+*.aab
+
+# Databases and runtime data
+*.db
+*.sqlite
+*.sqlite3
+server/storage/tmp/
+
+# Thesis temporary and generated artifacts
+thesis-gen/output/
+thesis-gen/tmp*.docx
+thesis-gen/~$*
+thesis-gen/*.converted.docx
+thesis-gen/*.extracted.txt
+thesis-gen/赵良强--*
+
+# Misc generated caches
+*.tsbuildinfo
+
+# Capacitor generated web bundle
+chief-app/android/app/src/main/assets/public/
+
+chief-app/android/local.properties
+server/storage/
