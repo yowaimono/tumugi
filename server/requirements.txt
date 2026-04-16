@@ -1,0 +1,11 @@
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.27
+SQLAlchemy>=2.0
+aiosqlite>=0.20.0
+APScheduler>=3.10.0
+httpx>=0.26.0
+pydantic-settings>=2.2.0
+python-dotenv>=1.0.0
+markdown>=3.7
+reportlab>=4.2.0
+playwright>=1.41.0

@@ -1,0 +1,15 @@
+module.exports = {
+  school: "南 昌 工 程 学 院",
+  college: "信息工程学院",
+  major: "数据科学与大数据技术",
+  titleZh: "多模态技术赋能的河湖“四乱”遥感监测与智能报告生成系统",
+  titleEn: "Multimodal Technology-Enabled Remote Sensing Monitoring and Intelligent Report Generation System for River and Lake \"Four Disorders\"",
+  name: "（学生姓名）",
+  className: "21数据科学与大数据技术01班",
+  studentId: "（学 号）",
+  advisors: "（指导教师）",
+  finishDate: "2026 年 05 月 20 日",
+  totalPages: "45",
+  tableCount: "12",
+  figureCount: "25",
+}

@@ -1,0 +1,42 @@
+# Local logs and run artifacts
+.runlogs/
+*.log
+
+# Dependencies and build outputs
+**/node_modules/
+**/dist/
+**/build/
+**/coverage/
+chief-app/android/
+
+# Python caches
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Local environment and databases
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+*.sqlite3
+server/nul
+server/storage/tmp/
+
+# Thesis generator temporary/output artifacts
+thesis-gen/output/
+thesis-gen/tmp/
+thesis-gen/tmp*/
+thesis-gen/tmp_*/
+thesis-gen/formal-*.docx
+thesis-gen/tmp*.docx
+thesis-gen/*.converted.docx
+thesis-gen/*.extracted.txt
+thesis-gen/*.tmp.docx
+thesis-gen/*.doc
+thesis-gen/analysis/
+thesis-gen/~$*
+
+# Office temp files
+~$*
