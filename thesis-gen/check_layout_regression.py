@@ -40,7 +40,7 @@ def main() -> int:
 
     cover_regex_expectations = {
         r"南 昌 工 程 学 院": "cover school line aligned with reference thesis",
-        r"\d{4}级毕业（设计）论文": "cover grade line aligned with reference thesis",
+        r"\d{4}\s*级毕业（设计）论文": "cover grade line aligned with reference thesis",
         r"题\s*目[:：]\s*多模态技术赋能的河湖“四乱”遥感监测与智能报告生成系统": "cover topic label line aligned with reference thesis",
         r"学\s*生\s*姓\s*名[:：]\s*张燕海": "cover student line aligned with reference thesis",
         r"班\s*级[:：]\s*22数据科学与大数据技术01班": "cover class line aligned with reference thesis",
@@ -49,6 +49,18 @@ def main() -> int:
         r"南 昌 工 程 学 院 教 务 处 订 制": "cover office line aligned with reference thesis",
     }
     for pattern, label in cover_regex_expectations.items():
+        if not has_regex(pattern):
+            failures.append(f"missing expected {label}: /{pattern}/")
+
+    second_page_regex_expectations = {
+        r"多模态技术赋能的河湖“四乱”遥感监测与智能报告生成系统": "second title page Chinese thesis title",
+        r"Multimodal Technology-Enabled Remote Sensing Monitoring and Intelligent": "second title page English title line 1",
+        r"Report Generation System for River and Lake [“\"]Four Disorders[”\"]": "second title page English title line 2",
+        r"总计\s*毕业设计（论文）\s*72\s*页": "second title page total pages line",
+        r"表\s*格\s*10\s*个": "second title page table count line",
+        r"插\s*图\s*21\s*幅": "second title page figure count line",
+    }
+    for pattern, label in second_page_regex_expectations.items():
         if not has_regex(pattern):
             failures.append(f"missing expected {label}: /{pattern}/")
 
@@ -68,7 +80,7 @@ def main() -> int:
         failures.append(f"'第一章 绪论' style mismatch: {chapter1_style!r}")
 
     zh_abstract_idx = first_index("摘 要")
-    if zh_abstract_idx is not None and zh_abstract_idx < 35:
+    if zh_abstract_idx is not None and zh_abstract_idx < 45:
         failures.append("Chinese abstract starts too early; cover does not match the two-page reference structure")
 
     if abstract_idx is not None and toc_idx is not None and toc_idx <= abstract_idx:

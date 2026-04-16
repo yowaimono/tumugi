@@ -7,10 +7,18 @@ from pathlib import Path
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 ET.register_namespace("w", W_NS)
 ET.register_namespace("r", R_NS)
 
 NS = {"w": W_NS, "r": R_NS}
+
+COVER_TEMPLATE_DOCX = "赵良强--基于PTK-Means聚类算法的个性化智慧学习系统（毕业论文）.converted.docx"
+FRONT_MATTER_DEFAULTS = {
+    "gradeLabel": "2022级毕业（设计）论文",
+    "officeLine": "南 昌 工 程 学 院 教 务 处 订 制",
+}
 
 
 def qn(tag: str) -> str:
@@ -47,6 +55,7 @@ def materialize_toc_block(body: ET.Element) -> bool:
     body.remove(toc_sdt)
     if not toc_nodes:
         return False
+    set_title_paragraph(toc_nodes[0])
 
     body_children = list(body)
     insert_index = len(body_children)
@@ -75,6 +84,13 @@ def set_attrs(node: ET.Element, attrs: dict[str, str | None]) -> None:
     for key, value in attrs.items():
         if value is not None:
             node.set(qn(key), value)
+
+
+def preserve_space(text_node: ET.Element, text: str) -> None:
+    if text.startswith(" ") or text.endswith(" "):
+        text_node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    else:
+        text_node.attrib.pop("{http://www.w3.org/XML/1998/namespace}space", None)
 
 
 def style_id_by_name(styles_root: ET.Element, style_name: str) -> str | None:
@@ -498,6 +514,7 @@ def find_body_paragraph_index(body: ET.Element, normalized_target_text: str, occ
 def extract_cover_fields(body: ET.Element, abstract_body_index: int | None) -> dict[str, str]:
     fields = {
         "school": "",
+        "gradeLabel": FRONT_MATTER_DEFAULTS["gradeLabel"],
         "college": "",
         "major": "",
         "titleZh": "",
@@ -510,6 +527,7 @@ def extract_cover_fields(body: ET.Element, abstract_body_index: int | None) -> d
         "totalPages": "",
         "tableCount": "",
         "figureCount": "",
+        "officeLine": FRONT_MATTER_DEFAULTS["officeLine"],
     }
     if abstract_body_index is None:
         return fields
@@ -522,36 +540,215 @@ def extract_cover_fields(body: ET.Element, abstract_body_index: int | None) -> d
     if paragraph_texts:
         fields["school"] = paragraph_texts[0]
 
+    english_lines: list[str] = []
+    title_candidates: list[str] = []
     for text in paragraph_texts:
+        normalized = " ".join(text.split())
+        compact = normalize_text(normalized)
+        if re.match(r"^\d{4}级毕业（设计）论文$", compact):
+            fields["gradeLabel"] = normalized
+            continue
+        if "教务处订制" in compact:
+            fields["officeLine"] = normalized
+            continue
+        if compact == normalize_text(fields["school"]):
+            continue
         if "系（院）" in text and "专业" in text:
             match = re.match(r"(.+?)\s*系（院）\s*(.+?)\s*专业$", text)
             if match:
                 fields["college"] = match.group(1).strip()
                 fields["major"] = match.group(2).strip()
-        elif text.startswith("毕业设计（论文）题目"):
-            fields["titleZh"] = text.replace("毕业设计（论文）题目", "", 1).strip()
-        elif text.startswith("学生姓名"):
-            fields["name"] = text.replace("学生姓名", "", 1).strip()
-        elif text.startswith("班 级"):
-            fields["className"] = text.replace("班 级", "", 1).strip()
-        elif text.startswith("学 号"):
-            fields["studentId"] = text.replace("学 号", "", 1).strip()
-        elif text.startswith("指导教师"):
-            fields["advisor"] = text.replace("指导教师", "", 1).strip()
-        elif text.startswith("完成日期"):
-            fields["finishDate"] = text.replace("完成日期", "", 1).strip()
-        elif text.startswith("总计"):
-            fields["totalPages"] = re.sub(r"\D+", "", text)
-        elif text.startswith("表 格"):
-            fields["tableCount"] = re.sub(r"\D+", "", text)
-        elif text.startswith("插 图"):
-            fields["figureCount"] = re.sub(r"\D+", "", text)
-        elif re.search(r"[A-Za-z]{4,}", text):
-            fields["titleEn"] = text
-        elif not fields["titleZh"]:
-            fields["titleZh"] = text
+            continue
+        if compact.startswith("毕业设计（论文）题目"):
+            value = re.sub(r"^毕业设计（论文）题目", "", compact, count=1)
+            fields["titleZh"] = value
+            title_candidates.append(value)
+            continue
+        if compact.startswith("题目：") or compact.startswith("题目:"):
+            value = re.sub(r"^题目[:：]", "", compact, count=1)
+            fields["titleZh"] = value
+            title_candidates.append(value)
+            continue
+        if compact.startswith("学生姓名：") or compact.startswith("学生姓名:"):
+            fields["name"] = re.sub(r"^学生姓名[:：]", "", compact, count=1)
+            continue
+        if compact.startswith("学生姓名"):
+            fields["name"] = re.sub(r"^学生姓名", "", compact, count=1)
+            continue
+        if compact.startswith("班级：") or compact.startswith("班级:"):
+            fields["className"] = re.sub(r"^班级[:：]", "", compact, count=1)
+            continue
+        if compact.startswith("班级"):
+            fields["className"] = re.sub(r"^班级", "", compact, count=1)
+            continue
+        if compact.startswith("学号：") or compact.startswith("学号:"):
+            fields["studentId"] = re.sub(r"^学号[:：]", "", compact, count=1)
+            continue
+        if compact.startswith("学号"):
+            fields["studentId"] = re.sub(r"^学号", "", compact, count=1)
+            continue
+        if compact.startswith("指导教师：") or compact.startswith("指导教师:"):
+            fields["advisor"] = re.sub(r"^指导教师[:：]", "", compact, count=1)
+            continue
+        if compact.startswith("指导教师"):
+            fields["advisor"] = re.sub(r"^指导教师", "", compact, count=1)
+            continue
+        if compact.startswith("完成日期"):
+            fields["finishDate"] = re.sub(r"^完成日期", "", normalized, count=1).strip()
+            continue
+        if compact.startswith("日期：") or compact.startswith("日期:"):
+            fields["finishDate"] = re.sub(r"^日期[:：]", "", normalized, count=1).strip()
+            continue
+        if compact.startswith("总计毕业设计（论文）"):
+            fields["totalPages"] = re.sub(r"\D+", "", compact)
+            continue
+        if compact.startswith("表格"):
+            fields["tableCount"] = re.sub(r"\D+", "", compact)
+            continue
+        if compact.startswith("插图"):
+            fields["figureCount"] = re.sub(r"\D+", "", compact)
+            continue
+        if re.search(r"[A-Za-z]{4,}", text):
+            english_lines.append(normalized)
+            continue
+        if (
+            compact
+            and compact not in {normalize_text(fields["school"]), normalize_text(fields["officeLine"])}
+            and "毕业设计（论文）" not in compact
+            and "系（院）" not in normalized
+            and "专业" not in normalized
+            and "关键词" not in compact
+        ):
+            title_candidates.append(compact)
+
+    if english_lines:
+        fields["titleEn"] = " ".join(english_lines)
+    if not fields["titleZh"] and title_candidates:
+        fields["titleZh"] = max(title_candidates, key=len)
 
     return fields
+
+
+def find_cover_template_docx(output_docx_path: str) -> Path | None:
+    candidate = Path(__file__).resolve().with_name(COVER_TEMPLATE_DOCX)
+    if candidate.exists():
+        return candidate
+    return None
+
+
+def patch_front_cover_from_template(
+    files: dict[str, bytes],
+    document_root: ET.Element,
+    rels_root: ET.Element,
+    content_types_root: ET.Element,
+    output_docx_path: str,
+) -> None:
+    template_path = find_cover_template_docx(output_docx_path)
+    if template_path is None:
+        return
+
+    body = document_root.find("w:body", NS)
+    if body is None:
+        return
+
+    current_abstract_index = find_body_paragraph_index(body, "摘要")
+    if current_abstract_index is None:
+        return
+
+    fields = extract_cover_fields(body, current_abstract_index)
+
+    with zipfile.ZipFile(template_path) as archive:
+        template_document_root = ET.fromstring(archive.read("word/document.xml"))
+        template_rels_root = ET.fromstring(archive.read("word/_rels/document.xml.rels"))
+        template_body = template_document_root.find("w:body", NS)
+        if template_body is None:
+            return
+        template_abstract_index = find_body_paragraph_index(template_body, "摘要")
+        if template_abstract_index is None:
+            return
+
+        cover_nodes = [copy.deepcopy(node) for node in list(template_body)[:template_abstract_index]]
+        cover_paragraphs = [node for node in cover_nodes if node.tag == qn("p")]
+        if len(cover_paragraphs) < 46:
+            return
+
+        grade_match = re.match(r"^(\d{4})(.*)$", fields["gradeLabel"])
+        grade_year = grade_match.group(1) if grade_match else "2022"
+        grade_suffix = grade_match.group(2) if grade_match else "级毕业（设计）论文"
+        title_head, title_tail = split_cover_title_tail(fields["titleZh"])
+        year_text, month_text, day_text = parse_date_parts(fields["finishDate"])
+        english_line1, english_line2 = split_english_title(fields["titleEn"])
+
+        set_paragraph_single_run_text(cover_paragraphs[1], fields["school"])
+        set_paragraph_run_texts(cover_paragraphs[2], [" ", grade_year[:-1], grade_year[-1], " ", grade_suffix])
+        set_paragraph_run_texts(cover_paragraphs[4], ["     ", f" {fields['college']} ", "系（院）", " ", fields["major"], " ", "专业"])
+        set_paragraph_run_texts(cover_paragraphs[7], ["题       目", "：", title_head, title_tail])
+        set_paragraph_run_texts(cover_paragraphs[9], ["学 生 姓 名", "：", fields["name"], "                    "])
+        set_paragraph_run_texts(cover_paragraphs[11], ["班       级", "：", fields["className"]])
+        set_paragraph_run_texts(cover_paragraphs[13], ["学       号", "：", f"{fields['studentId']}                "])
+        set_paragraph_run_texts(cover_paragraphs[15], ["指 导 教 师", "：", fields["advisor"], "                   "])
+        set_paragraph_run_texts(
+            cover_paragraphs[17],
+            ["日       期", "：", f"  {year_text}  ", "年", f"  {month_text}  ", "月", f"   {day_text}   ", "日"],
+        )
+        set_paragraph_single_run_text(cover_paragraphs[23], fields["officeLine"])
+        set_paragraph_single_run_text(cover_paragraphs[31], fields["titleZh"])
+        set_paragraph_single_run_text(cover_paragraphs[33], english_line1)
+        set_paragraph_single_run_text(cover_paragraphs[34], english_line2)
+        set_paragraph_run_texts(cover_paragraphs[42], ["总计  毕业设计（论文）  ", " ", fields["totalPages"], "  ", "  页"])
+        set_paragraph_run_texts(cover_paragraphs[43], ["  表           格   ", " ", f"{fields['tableCount']}  ", "  个"])
+        set_paragraph_run_texts(cover_paragraphs[44], ["插           图   ", " ", fields["figureCount"], "  ", "  幅"])
+
+        picture_paragraph = cover_paragraphs[25]
+        imagedata = picture_paragraph.find(".//{urn:schemas-microsoft-com:vml}imagedata")
+        if imagedata is not None:
+            template_rel_id = imagedata.get(f"{{{R_NS}}}id")
+            target = None
+            for rel in template_rels_root:
+                if rel.get("Id") == template_rel_id:
+                    target = rel.get("Target")
+                    break
+            if target:
+                source_part = f"word/{target}"
+                suffix = Path(target).suffix.lstrip(".").lower() or "png"
+                new_target = next_media_target(files, suffix)
+                files[new_target] = archive.read(source_part)
+                ensure_content_type_default(content_types_root, suffix, "image/png")
+                new_rel_id = next_rel_id(rels_root)
+                rels_root.append(
+                    ET.Element(
+                        f"{{{PKG_REL_NS}}}Relationship",
+                        {
+                            "Id": new_rel_id,
+                            "Type": "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+                            "Target": new_target.replace("word/", "", 1),
+                        },
+                    )
+                )
+                imagedata.set(f"{{{R_NS}}}id", new_rel_id)
+
+    current_children = list(body)
+    abstract_child_index = None
+    for index, node in enumerate(current_children):
+        if node.tag == qn("p") and normalize_text(paragraph_text(node)) == "摘要":
+            abstract_child_index = index
+            break
+    if abstract_child_index is None:
+        return
+
+    preserved_prefix = [
+        copy.deepcopy(node)
+        for node in current_children[:abstract_child_index]
+        if is_toc_sdt(node) or node.tag != qn("p")
+    ]
+
+    for node in current_children[:abstract_child_index]:
+        body.remove(node)
+
+    insert_index = 0
+    for node in preserved_prefix + cover_nodes:
+        body.insert(insert_index, node)
+        insert_index += 1
 
 
 def set_paragraph_plain_text(paragraph: ET.Element, text: str) -> None:
@@ -562,9 +759,122 @@ def set_paragraph_plain_text(paragraph: ET.Element, text: str) -> None:
 
     run = ET.SubElement(paragraph, qn("r"))
     text_node = ET.SubElement(run, qn("t"))
-    if text.startswith(" ") or text.endswith(" "):
-        text_node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    preserve_space(text_node, text)
     text_node.text = text
+
+
+def set_paragraph_single_run_text(paragraph: ET.Element, text: str) -> None:
+    ppr = paragraph.find("w:pPr", NS)
+    first_run = paragraph.find("w:r", NS)
+    run_pr_template = None
+    if first_run is not None:
+        run_pr_template = first_run.find("w:rPr", NS)
+
+    for child in list(paragraph):
+        if child is not ppr:
+            paragraph.remove(child)
+
+    run = ET.SubElement(paragraph, qn("r"))
+    if run_pr_template is not None:
+        run.append(copy.deepcopy(run_pr_template))
+    text_node = ET.SubElement(run, qn("t"))
+    preserve_space(text_node, text)
+    text_node.text = text
+
+
+def set_paragraph_run_texts(paragraph: ET.Element, texts: list[str]) -> None:
+    text_nodes = paragraph.findall(".//w:t", NS)
+    for index, node in enumerate(text_nodes):
+        text = texts[index] if index < len(texts) else ""
+        preserve_space(node, text)
+        node.text = text
+
+
+def parse_date_parts(text: str) -> tuple[str, str, str]:
+    parts = re.findall(r"\d+", text or "")
+    if len(parts) >= 3:
+        return parts[0], str(int(parts[1])), str(int(parts[2]))
+    return "2026", "5", "20"
+
+
+def split_cover_title_tail(text: str) -> tuple[str, str]:
+    stripped = text.strip()
+    if len(stripped) <= 12:
+        return stripped, ""
+    tail_len = 8 if len(stripped) >= 22 else max(4, len(stripped) // 3)
+    return stripped[:-tail_len], stripped[-tail_len:]
+
+
+def split_english_title(text: str) -> tuple[str, str]:
+    stripped = " ".join(text.strip().split())
+    if not stripped:
+        return "", ""
+    words = stripped.split(" ")
+    if len(words) <= 2:
+        return stripped, ""
+    midpoint = len(stripped) // 2
+    offsets = []
+    cursor = 0
+    for word in words[:-1]:
+        cursor += len(word)
+        offsets.append(cursor)
+        cursor += 1
+    split_at = min(offsets, key=lambda value: abs(value - midpoint))
+    return stripped[:split_at].rstrip(), stripped[split_at + 1 :].lstrip()
+
+
+def next_rel_id(rels_root: ET.Element) -> str:
+    max_index = 0
+    for rel in rels_root:
+        rel_id = rel.get("Id", "")
+        match = re.fullmatch(r"rId(\d+)", rel_id)
+        if match:
+            max_index = max(max_index, int(match.group(1)))
+    return f"rId{max_index + 1}"
+
+
+def next_media_target(files: dict[str, bytes], suffix: str) -> str:
+    index = 1
+    while True:
+        candidate = f"word/media/image{index}.{suffix}"
+        if candidate not in files:
+            return candidate
+        index += 1
+
+
+def ensure_content_type_default(content_types_root: ET.Element, extension: str, content_type: str) -> None:
+    namespace = {"ct": CT_NS}
+    for node in content_types_root.findall("ct:Default", namespace):
+        if node.get("Extension") == extension:
+            node.set("ContentType", content_type)
+            return
+    ET.SubElement(
+        content_types_root,
+        f"{{{CT_NS}}}Default",
+        {"Extension": extension, "ContentType": content_type},
+    )
+
+
+def make_cover_section_pr(template: ET.Element) -> ET.Element:
+    sect_pr = copy.deepcopy(template)
+    for child in list(sect_pr):
+        local = child.tag.split("}", 1)[1]
+        if local in {"headerReference", "footerReference", "titlePg", "pgNumType"}:
+            sect_pr.remove(child)
+
+    pg_mar = ensure_child(sect_pr, "pgMar")
+    set_attrs(pg_mar, {
+        "top": "1418",
+        "right": "1418",
+        "bottom": "1418",
+        "left": "1701",
+        "header": "851",
+        "footer": "992",
+        "gutter": "0",
+    })
+    cols = ensure_child(sect_pr, "cols")
+    set_attrs(cols, {"space": "720", "num": "1"})
+    return sect_pr
 
 
 def find_layout_baseline_docx(output_docx_path: str) -> Path | None:
@@ -646,6 +956,7 @@ def main() -> int:
     styles_root = ET.fromstring(files["word/styles.xml"])
     settings_root = ET.fromstring(files["word/settings.xml"])
     rels_root = ET.fromstring(files["word/_rels/document.xml.rels"])
+    content_types_root = ET.fromstring(files["[Content_Types].xml"])
 
     style_ids = {
         "toc 1": style_id_by_name(styles_root, "toc 1"),
@@ -701,6 +1012,10 @@ def main() -> int:
         body = document_root.find("w:body", NS)
         if body is None:
             raise RuntimeError("Cannot locate document body after layout transplant.")
+    patch_front_cover_from_template(files, document_root, rels_root, content_types_root, args.output_docx)
+    body = document_root.find("w:body", NS)
+    if body is None:
+        raise RuntimeError("Cannot locate document body after cover patch.")
     materialize_toc_block(body)
 
     paragraphs = document_root.findall(".//w:body/w:p", NS)
@@ -721,6 +1036,12 @@ def main() -> int:
             first_chapter_index = index
 
     if title_index is None or abstract_index is None or first_chapter_index is None:
+        set_update_fields(settings_root)
+        files["word/document.xml"] = ET.tostring(document_root, encoding="utf-8", xml_declaration=True)
+        files["word/styles.xml"] = ET.tostring(styles_root, encoding="utf-8", xml_declaration=True)
+        files["word/settings.xml"] = ET.tostring(settings_root, encoding="utf-8", xml_declaration=True)
+        files["word/_rels/document.xml.rels"] = ET.tostring(rels_root, encoding="utf-8", xml_declaration=True)
+        files["[Content_Types].xml"] = ET.tostring(content_types_root, encoding="utf-8", xml_declaration=True)
         with zipfile.ZipFile(args.output_docx, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for name, content in files.items():
                 archive.writestr(name, content)
@@ -755,39 +1076,31 @@ def main() -> int:
             footer_root = build_page_footer_root(style_ids["footer"])
             files[footer_part] = ET.tostring(footer_root, encoding="utf-8", xml_declaration=True)
 
+    cover_break_sect = make_cover_section_pr(front_template)
+    zh_abstract_break_sect = make_section_pr(
+        front_template,
+        rel_ids,
+        header_default="header1.xml",
+        header_even="header2.xml",
+        footer_default="footer4.xml",
+        footer_even="footer5.xml",
+        pg_fmt="upperRoman",
+        pg_start="1",
+    )
+    en_abstract_break_sect = make_section_pr(
+        front_template,
+        rel_ids,
+        header_default="header1.xml",
+        header_even="header2.xml",
+        footer_default="footer4.xml",
+        footer_even="footer5.xml",
+        pg_fmt="upperRoman",
+    )
     toc_break_sect = make_section_pr(
         front_template,
         rel_ids,
-        header_default="header1.xml",
-        header_even="header2.xml",
-        footer_default="footer4.xml",
-        footer_even="footer5.xml",
-        pg_fmt="upperRoman",
-        pg_start="1",
-    )
-    body_break_sect = make_section_pr(
-        front_template,
-        rel_ids,
         header_default="header4.xml",
         header_even="header5.xml",
-        footer_default="footer4.xml",
-        footer_even="footer5.xml",
-        pg_fmt="upperRoman",
-    )
-    abstract_break_sect = make_section_pr(
-        front_template,
-        rel_ids,
-        header_default="header4.xml",
-        header_even="header5.xml",
-        footer_default="footer4.xml",
-        footer_even="footer5.xml",
-        pg_start="1",
-    )
-    abstract_en_break_sect = make_section_pr(
-        front_template,
-        rel_ids,
-        header_default="header1.xml",
-        header_even="header2.xml",
         footer_default="footer4.xml",
         footer_even="footer5.xml",
         pg_fmt="upperRoman",
@@ -802,11 +1115,11 @@ def main() -> int:
         pg_start="1",
     )
 
-    ensure_section_break_before(body, "摘要", abstract_break_sect)
+    ensure_section_break_before(body, "摘要", cover_break_sect)
     if abstract_en_index is not None:
-        ensure_section_break_before(body, "Abstract", abstract_en_break_sect)
-    ensure_section_break_before(body, "目录", toc_break_sect)
-    ensure_section_break_before(body, "第一章绪论", body_break_sect)
+        ensure_section_break_before(body, "Abstract", zh_abstract_break_sect)
+    ensure_section_break_before(body, "目录", en_abstract_break_sect)
+    ensure_section_break_before(body, "第一章绪论", toc_break_sect)
 
     tail_sect = body.find("w:sectPr", NS)
     if tail_sect is not None:
@@ -833,6 +1146,8 @@ def main() -> int:
     files["word/document.xml"] = ET.tostring(document_root, encoding="utf-8", xml_declaration=True)
     files["word/styles.xml"] = ET.tostring(styles_root, encoding="utf-8", xml_declaration=True)
     files["word/settings.xml"] = ET.tostring(settings_root, encoding="utf-8", xml_declaration=True)
+    files["word/_rels/document.xml.rels"] = ET.tostring(rels_root, encoding="utf-8", xml_declaration=True)
+    files["[Content_Types].xml"] = ET.tostring(content_types_root, encoding="utf-8", xml_declaration=True)
 
     with zipfile.ZipFile(args.output_docx, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, content in files.items():
