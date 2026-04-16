@@ -54,7 +54,7 @@ function main() {
   const tmpDocxPath = path.join(outDir, `${formalDocxBasename}.tmp.docx`)
   const styledTmpDocxPath = path.join(outDir, `${formalDocxBasename}.styled.tmp.docx`)
 
-  const referenceDocxPath = path.join(baseDir, "11、毕业论文.docx")
+  const referenceDocxPath = path.join(baseDir, "formal-current-fixed.docx")
   if (!fs.existsSync(referenceDocxPath)) {
     throw new Error(`Reference docx not found: ${referenceDocxPath}`)
   }

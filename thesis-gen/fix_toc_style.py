@@ -3,6 +3,7 @@ import copy
 import re
 import zipfile
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -22,6 +23,43 @@ def normalize_text(text: str) -> str:
 
 def paragraph_text(paragraph: ET.Element) -> str:
     return "".join(node.text or "" for node in paragraph.findall(".//w:t", NS))
+
+
+def is_toc_sdt(node: ET.Element) -> bool:
+    if node.tag != qn("sdt"):
+        return False
+    gallery = node.find(".//w:docPartGallery", NS)
+    return gallery is not None and gallery.get(qn("val")) == "Table of Contents"
+
+
+def materialize_toc_block(body: ET.Element) -> bool:
+    body_children = list(body)
+    toc_sdt = next((node for node in body_children if is_toc_sdt(node)), None)
+    if toc_sdt is None:
+        return False
+
+    if any(node.tag == qn("p") and normalize_text(paragraph_text(node)) == "目录" for node in body_children):
+        body.remove(toc_sdt)
+        return False
+
+    sdt_content = toc_sdt.find("w:sdtContent", NS)
+    toc_nodes = [] if sdt_content is None else [copy.deepcopy(child) for child in list(sdt_content) if child.tag == qn("p")]
+    body.remove(toc_sdt)
+    if not toc_nodes:
+        return False
+
+    body_children = list(body)
+    insert_index = len(body_children)
+    for index, node in enumerate(body_children):
+        if node.tag == qn("p") and normalize_text(paragraph_text(node)) == "第一章绪论":
+            insert_index = index
+            while insert_index > 0 and body_children[insert_index - 1].tag == qn("bookmarkStart"):
+                insert_index -= 1
+            break
+
+    for offset, node in enumerate(toc_nodes):
+        body.insert(insert_index + offset, node)
+    return True
 
 
 def ensure_child(parent: ET.Element, tag: str) -> ET.Element:
@@ -78,8 +116,6 @@ def set_title_paragraph(paragraph: ET.Element) -> None:
 
     clear_children(paragraph)
     ppr = ET.SubElement(paragraph, qn("pPr"))
-    p_style = ET.SubElement(ppr, qn("pStyle"))
-    p_style.set(qn("val"), "2")
     tabs = ET.SubElement(ppr, qn("tabs"))
     left_tab = ET.SubElement(tabs, qn("tab"))
     set_attrs(left_tab, {"val": "left", "pos": "1665"})
@@ -358,6 +394,29 @@ def insert_section_break(body: ET.Element, before_index: int, sect_pr: ET.Elemen
     body.insert(before_index, paragraph)
 
 
+def ensure_section_break_before(body: ET.Element, normalized_target_text: str, sect_pr: ET.Element) -> bool:
+    body_children = list(body)
+    target_index = None
+    for index, node in enumerate(body_children):
+        if node.tag == qn("p") and normalize_text(paragraph_text(node)) == normalized_target_text:
+            target_index = index
+            break
+
+    if target_index is None:
+        return False
+
+    if target_index == 0 or body_children[target_index - 1].find("w:pPr/w:sectPr", NS) is None:
+        insert_section_break(body, target_index, sect_pr)
+    else:
+        existing = body_children[target_index - 1].find("w:pPr/w:sectPr", NS)
+        parent_ppr = body_children[target_index - 1].find("w:pPr", NS)
+        if existing is not None and parent_ppr is not None:
+            parent_ppr.remove(existing)
+            parent_ppr.append(copy.deepcopy(sect_pr))
+
+    return True
+
+
 def make_section_pr(template: ET.Element, rel_ids: dict[str, str], *, header_default: str, header_even: str,
                     footer_default: str, footer_even: str, pg_fmt: str | None = None,
                     pg_start: str | None = None) -> ET.Element:
@@ -423,6 +482,157 @@ def set_update_fields(settings_root: ET.Element) -> None:
     node.set(qn("val"), "true")
 
 
+def find_body_paragraph_index(body: ET.Element, normalized_target_text: str, occurrence: int = 1) -> int | None:
+    seen = 0
+    for index, node in enumerate(list(body)):
+        if node.tag != qn("p"):
+            continue
+        if normalize_text(paragraph_text(node)) != normalized_target_text:
+            continue
+        seen += 1
+        if seen == occurrence:
+            return index
+    return None
+
+
+def extract_cover_fields(body: ET.Element, abstract_body_index: int | None) -> dict[str, str]:
+    fields = {
+        "school": "",
+        "college": "",
+        "major": "",
+        "titleZh": "",
+        "name": "",
+        "className": "",
+        "studentId": "",
+        "advisor": "",
+        "finishDate": "",
+        "titleEn": "",
+        "totalPages": "",
+        "tableCount": "",
+        "figureCount": "",
+    }
+    if abstract_body_index is None:
+        return fields
+
+    paragraph_texts = [
+        paragraph_text(node).strip()
+        for node in list(body)[:abstract_body_index]
+        if node.tag == qn("p") and paragraph_text(node).strip()
+    ]
+    if paragraph_texts:
+        fields["school"] = paragraph_texts[0]
+
+    for text in paragraph_texts:
+        if "系（院）" in text and "专业" in text:
+            match = re.match(r"(.+?)\s*系（院）\s*(.+?)\s*专业$", text)
+            if match:
+                fields["college"] = match.group(1).strip()
+                fields["major"] = match.group(2).strip()
+        elif text.startswith("毕业设计（论文）题目"):
+            fields["titleZh"] = text.replace("毕业设计（论文）题目", "", 1).strip()
+        elif text.startswith("学生姓名"):
+            fields["name"] = text.replace("学生姓名", "", 1).strip()
+        elif text.startswith("班 级"):
+            fields["className"] = text.replace("班 级", "", 1).strip()
+        elif text.startswith("学 号"):
+            fields["studentId"] = text.replace("学 号", "", 1).strip()
+        elif text.startswith("指导教师"):
+            fields["advisor"] = text.replace("指导教师", "", 1).strip()
+        elif text.startswith("完成日期"):
+            fields["finishDate"] = text.replace("完成日期", "", 1).strip()
+        elif text.startswith("总计"):
+            fields["totalPages"] = re.sub(r"\D+", "", text)
+        elif text.startswith("表 格"):
+            fields["tableCount"] = re.sub(r"\D+", "", text)
+        elif text.startswith("插 图"):
+            fields["figureCount"] = re.sub(r"\D+", "", text)
+        elif re.search(r"[A-Za-z]{4,}", text):
+            fields["titleEn"] = text
+        elif not fields["titleZh"]:
+            fields["titleZh"] = text
+
+    return fields
+
+
+def set_paragraph_plain_text(paragraph: ET.Element, text: str) -> None:
+    ppr = paragraph.find("w:pPr", NS)
+    for child in list(paragraph):
+        if child is not ppr:
+            paragraph.remove(child)
+
+    run = ET.SubElement(paragraph, qn("r"))
+    text_node = ET.SubElement(run, qn("t"))
+    if text.startswith(" ") or text.endswith(" "):
+        text_node.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    text_node.text = text
+
+
+def find_layout_baseline_docx(output_docx_path: str) -> Path | None:
+    output_dir = Path(output_docx_path).resolve().parent
+    candidates = [
+        item for item in output_dir.glob("*.toc1-fixed.docx")
+        if not item.name.startswith("~$")
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item.stat().st_mtime, reverse=True)
+    return candidates[0]
+
+
+def transplant_reference_layout(document_root: ET.Element, baseline_docx_path: Path) -> None:
+    with zipfile.ZipFile(baseline_docx_path) as archive:
+        baseline_document_root = ET.fromstring(archive.read("word/document.xml"))
+
+    body = document_root.find("w:body", NS)
+    baseline_body = baseline_document_root.find("w:body", NS)
+    if body is None or baseline_body is None:
+        return
+
+    current_abstract_index = find_body_paragraph_index(body, "摘要")
+    current_first_chapter_index = find_body_paragraph_index(body, "第一章绪论")
+    baseline_abstract_index = find_body_paragraph_index(baseline_body, "摘要")
+    baseline_toc_index = find_body_paragraph_index(baseline_body, "目录")
+    baseline_first_chapter_index = find_body_paragraph_index(baseline_body, "第一章绪论")
+    if None in {current_abstract_index, current_first_chapter_index, baseline_abstract_index, baseline_toc_index, baseline_first_chapter_index}:
+        return
+
+    fields = extract_cover_fields(body, current_abstract_index)
+    baseline_children = list(baseline_body)
+    current_children = list(body)
+
+    cover_children = [copy.deepcopy(node) for node in baseline_children[:baseline_abstract_index]]
+    toc_start = max(0, baseline_toc_index - 2)
+    toc_children = [copy.deepcopy(node) for node in baseline_children[toc_start:baseline_first_chapter_index]]
+    abstract_children = [copy.deepcopy(node) for node in current_children[current_abstract_index:current_first_chapter_index]]
+    body_children = [copy.deepcopy(node) for node in current_children[current_first_chapter_index:]]
+
+    cover_paragraphs = [node for node in cover_children if node.tag == qn("p")]
+    replacements = {
+        0: fields["school"],
+        1: "毕 业 设 计 (论 文)",
+        3: f"  {fields['college']}  系（院） {fields['major']}专业",
+        6: f"毕业设计（论文）题目  {fields['titleZh']}",
+        11: f"     学生姓名              {fields['name']}               ",
+        13: f"     班    级      {fields['className']}      ",
+        15: f"     学    号             {fields['studentId']}             ",
+        17: f"     指导教师             {fields['advisor']}          ",
+        23: f"完成日期  {fields['finishDate']}",
+        25: fields["titleZh"],
+        27: fields["titleEn"],
+        29: f"总计  毕业设计（论文）    {fields['totalPages']}  页",
+        30: f"      表          格      {fields['tableCount']}  个",
+        31: f"      插          图      {fields['figureCount']}   幅",
+    }
+    for index, text in replacements.items():
+        if index < len(cover_paragraphs) and text:
+            set_paragraph_plain_text(cover_paragraphs[index], text)
+
+    for child in list(body):
+        body.remove(child)
+    for node in cover_children + abstract_children + toc_children + body_children:
+        body.append(node)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("input_docx")
@@ -482,17 +692,28 @@ def main() -> int:
     )
     ensure_toc1_style_emphasis(styles_root)
 
-    paragraphs = document_root.findall(".//w:body/w:p", NS)
     body = document_root.find("w:body", NS)
     if body is None:
         raise RuntimeError("Cannot locate document body.")
+    layout_baseline_docx = find_layout_baseline_docx(args.output_docx)
+    if layout_baseline_docx is not None:
+        transplant_reference_layout(document_root, layout_baseline_docx)
+        body = document_root.find("w:body", NS)
+        if body is None:
+            raise RuntimeError("Cannot locate document body after layout transplant.")
+    materialize_toc_block(body)
+
+    paragraphs = document_root.findall(".//w:body/w:p", NS)
     title_index = None
     abstract_index = None
+    abstract_en_index = None
     first_chapter_index = None
     for index, paragraph in enumerate(paragraphs):
         normalized = normalize_text(paragraph_text(paragraph))
         if normalized == "摘要" and abstract_index is None:
             abstract_index = index
+        if normalized == "Abstract" and abstract_en_index is None:
+            abstract_en_index = index
         if normalized == "目录":
             title_index = index
             set_title_paragraph(paragraph)
@@ -553,6 +774,24 @@ def main() -> int:
         footer_even="footer5.xml",
         pg_fmt="upperRoman",
     )
+    abstract_break_sect = make_section_pr(
+        front_template,
+        rel_ids,
+        header_default="header4.xml",
+        header_even="header5.xml",
+        footer_default="footer4.xml",
+        footer_even="footer5.xml",
+        pg_start="1",
+    )
+    abstract_en_break_sect = make_section_pr(
+        front_template,
+        rel_ids,
+        header_default="header1.xml",
+        header_even="header2.xml",
+        footer_default="footer4.xml",
+        footer_even="footer5.xml",
+        pg_fmt="upperRoman",
+    )
     final_body_sect = make_section_pr(
         body_template,
         rel_ids,
@@ -563,30 +802,11 @@ def main() -> int:
         pg_start="1",
     )
 
-    body_children = list(body)
-    body_title_index = next(i for i, node in enumerate(body_children) if node.tag == qn("p") and normalize_text(paragraph_text(node)) == "目录")
-    body_chapter_index = next(i for i, node in enumerate(body_children) if node.tag == qn("p") and normalize_text(paragraph_text(node)) == "第一章绪论")
-
-    if body_title_index == 0 or body_children[body_title_index - 1].find("w:pPr/w:sectPr", NS) is None:
-        insert_section_break(body, body_title_index, toc_break_sect)
-        body_chapter_index += 1
-    else:
-        existing = body_children[body_title_index - 1].find("w:pPr/w:sectPr", NS)
-        parent_ppr = body_children[body_title_index - 1].find("w:pPr", NS)
-        if existing is not None and parent_ppr is not None:
-            parent_ppr.remove(existing)
-            parent_ppr.append(copy.deepcopy(toc_break_sect))
-
-    body_children = list(body)
-    body_chapter_index = next(i for i, node in enumerate(body_children) if node.tag == qn("p") and normalize_text(paragraph_text(node)) == "第一章绪论")
-    if body_chapter_index == 0 or body_children[body_chapter_index - 1].find("w:pPr/w:sectPr", NS) is None:
-        insert_section_break(body, body_chapter_index, body_break_sect)
-    else:
-        existing = body_children[body_chapter_index - 1].find("w:pPr/w:sectPr", NS)
-        parent_ppr = body_children[body_chapter_index - 1].find("w:pPr", NS)
-        if existing is not None and parent_ppr is not None:
-            parent_ppr.remove(existing)
-            parent_ppr.append(copy.deepcopy(body_break_sect))
+    ensure_section_break_before(body, "摘要", abstract_break_sect)
+    if abstract_en_index is not None:
+        ensure_section_break_before(body, "Abstract", abstract_en_break_sect)
+    ensure_section_break_before(body, "目录", toc_break_sect)
+    ensure_section_break_before(body, "第一章绪论", body_break_sect)
 
     tail_sect = body.find("w:sectPr", NS)
     if tail_sect is not None:
