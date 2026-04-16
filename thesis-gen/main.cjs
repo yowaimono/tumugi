@@ -44,6 +44,22 @@ function postprocessDocx({ baseDir, inputDocxPath, outputDocxPath }) {
   )
 }
 
+function updateDocxFields({ baseDir, docxPath }) {
+  execFileSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      path.join(baseDir, "update_docx_fields.ps1"),
+      "-DocxPath",
+      docxPath,
+    ],
+    { stdio: "inherit" }
+  )
+}
+
 function main() {
   const baseDir = __dirname
   const outDir = path.join(baseDir, "output")
@@ -53,6 +69,7 @@ function main() {
   const outDocxPath = path.join(outDir, `${formalDocxBasename}.docx`)
   const tmpDocxPath = path.join(outDir, `${formalDocxBasename}.tmp.docx`)
   const styledTmpDocxPath = path.join(outDir, `${formalDocxBasename}.styled.tmp.docx`)
+  const finalTmpDocxPath = path.join(outDir, `${formalDocxBasename}.final.tmp.docx`)
 
   const referenceDocxPath = path.join(baseDir, "formal-current-fixed.docx")
   if (!fs.existsSync(referenceDocxPath)) {
@@ -64,21 +81,24 @@ function main() {
   try {
     fs.rmSync(tmpDocxPath, { force: true })
     fs.rmSync(styledTmpDocxPath, { force: true })
+    fs.rmSync(finalTmpDocxPath, { force: true })
   } catch (_) { }
 
   pandocToDocx({ mdPath, referenceDocxPath, outDocxPath: tmpDocxPath })
   postprocessDocx({ baseDir, inputDocxPath: tmpDocxPath, outputDocxPath: styledTmpDocxPath })
+  updateDocxFields({ baseDir, docxPath: styledTmpDocxPath })
+  postprocessDocx({ baseDir, inputDocxPath: styledTmpDocxPath, outputDocxPath: finalTmpDocxPath })
 
   try {
     fs.rmSync(outDocxPath, { force: true })
   } catch (_) { }
 
   try {
-    fs.renameSync(styledTmpDocxPath, outDocxPath)
+    fs.renameSync(finalTmpDocxPath, outDocxPath)
   } catch (e) {
     process.stderr.write(
       `Cannot overwrite output docx (it may be opened/locked): ${outDocxPath}\n` +
-      `Generated temp docx instead: ${styledTmpDocxPath}\n` +
+      `Generated temp docx instead: ${finalTmpDocxPath}\n` +
       `Please close the docx and re-run.\n`
     )
     return
@@ -86,6 +106,7 @@ function main() {
 
   try {
     fs.rmSync(tmpDocxPath, { force: true })
+    fs.rmSync(styledTmpDocxPath, { force: true })
   } catch (_) { }
 
   process.stdout.write(`Generated: ${outDocxPath}\n`)
